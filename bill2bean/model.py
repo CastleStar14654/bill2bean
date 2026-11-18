@@ -179,6 +179,7 @@ class BillTransaction:
         if self.source == "icbc_credit" and self.metadata.get("txn_type") in {
             "退款",
             "退货",
+            "POS退货",
             "境外退货",
         }:
             return True
