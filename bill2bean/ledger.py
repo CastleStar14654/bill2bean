@@ -405,12 +405,17 @@ class CrossSourceMatcher:
                 continue
             candidates = detailed.get(tx.same_money_day_key(), [])
             merchant = tx.payee.replace("财付通-", "").replace("支付宝-", "")
-            for candidate in candidates:
-                if (
-                    tx.is_credit_card_repayment_credit()
-                    and candidate.action == "transfer"
-                    and candidate.uid not in self.used_repayment_transfer_uids
-                ):
+            if tx.is_credit_card_repayment_credit():
+                for candidate in candidates:
+                    if (
+                        tx.direction != Direction.INCOME
+                        or candidate.action != "transfer"
+                        or not candidate.is_payment_platform_credit_card_repayment()
+                        or candidate.amount != tx.amount
+                        or candidate.amount <= 0
+                        or candidate.uid in self.used_repayment_transfer_uids
+                    ):
+                        continue
                     candidate.expense_account = tx.source_account_hint
                     candidate.review_level = ReviewLevel.OK
                     candidate.review_reason.replace(
@@ -425,6 +430,7 @@ class CrossSourceMatcher:
                     )
                     self.used_repayment_transfer_uids.add(candidate.uid)
                     break
+                continue
             if tx.action == "skip":
                 continue
 
@@ -465,6 +471,8 @@ class CrossSourceMatcher:
         credit_tx: BillTransaction,
         candidate: BillTransaction,
     ) -> bool:
+        if credit_tx.direction != Direction.EXPENSE:
+            return False
         if candidate.source not in {"wechat", "alipay"} or candidate.direction != Direction.EXPENSE:
             return False
         if candidate.amount != credit_tx.amount:
