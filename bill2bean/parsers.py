@@ -291,6 +291,10 @@ class WechatXlsxParser(BillParser):
     """Parse WeChat XLSX rows and expose platform transfers as generic metadata."""
 
     source = "wechat"
+    investment_side_map = {
+        "购买理财通": "买入",
+        "理财通赎回": "卖出",
+    }
     ns = {"a": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     direction_map = {
         "支出": Direction.EXPENSE,
@@ -328,6 +332,7 @@ class WechatXlsxParser(BillParser):
         if self._is_family_card(row):
             metadata["family_card"] = "true"
         narration = (row.get("商品") or "").strip()
+        narration = self._apply_investment_metadata(row, narration, metadata)
         if self._is_platform_transfer(row):
             source_account, target_account, transfer_kind = self._wechat_transfer_accounts(row)
             metadata["target_account_hint"] = target_account
@@ -355,6 +360,34 @@ class WechatXlsxParser(BillParser):
             tx.review_level = ReviewLevel.CHECK
             tx.review_reason.add("wechat_withdrawal_fee")
         return tx
+
+    def _apply_investment_metadata(
+        self,
+        row: dict[str, str],
+        narration: str,
+        metadata: dict[str, str],
+    ) -> str:
+        if self._is_investment_buy_refund(row):
+            metadata["investment_buy_refund"] = "true"
+        elif self._is_investment_trade(row):
+            metadata["investment_trade"] = "true"
+            side = self.investment_side_map[row["交易类型"].strip()]
+            fund_name = re.sub(r"[（(]\d{6}[）)]$", "", narration).strip()
+            return f"{fund_name}-{side}"
+        return narration
+
+    @classmethod
+    def _is_investment_trade(cls, row: dict[str, str]) -> bool:
+        return (row.get("交易类型") or "").strip() in cls.investment_side_map
+
+    @classmethod
+    def _is_investment_buy_refund(cls, row: dict[str, str]) -> bool:
+        if (row.get("当前状态") or "").strip() != "已全额退款":
+            return False
+        return cls._is_investment_trade(row) or (
+            (row.get("交易对方") or "").strip() == "腾安基金销售（深圳）有限公司"
+            and "退款" in row.get("交易类型", "")
+        )
 
     def _direction(self, row: dict[str, str]) -> Direction:
         return self.direction_map.get(row.get("收/支", "").strip(), Direction.NEUTRAL)

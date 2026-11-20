@@ -161,7 +161,9 @@ default_rmb_card_suffix = "1234"
 
 ## Investment Export
 
-支付宝基金/黄金交易在 review 中标记为 `action=invest`，默认不会随普通消费导出。需要导出投资交易时同时指定 commodity 文件、基金交易输出文件和价格文件：
+直接在理财通中、未通过微信支付发起的申购和定投，其申购记录仍会显示在微信账单中；但如果撤单，账单不会将原记录标为退款，也不会包含对应的退款入账。因此程序无法从账单识别这类撤单，需要自行核对理财通交易记录，并在 `review.csv` 中将已撤单的申购改为 `action=skip`。
+
+支付宝基金/黄金交易和微信理财通购买、赎回在 review 中标记为 `action=invest`，默认不会随普通消费导出。微信基金名称末尾的六位代码会被移除，购买及对应退款均已全额退款时跳过。两种来源共用 commodity、投资账户和结算规则配置。需要导出投资交易时同时指定 commodity 文件、基金交易输出文件和价格文件：
 
 ```bash
 python3 -m bill2bean.cli export review.csv -o imported.bean \
