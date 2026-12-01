@@ -57,22 +57,62 @@ class FundSettlementRule:
 
 
 @dataclass
+class FundNameAlias:
+    name: str
+    commodity: str
+    source: str = ""
+
+
+@dataclass
 class FundConfig:
-    default_account: str
-    default_income_account: str
     commission_account: str
     discount_income_account: str
     default_settlement_days: int
     share_precision: int
-    accounts: dict[str, str]
-    income_accounts: dict[str, str]
+    account_prefix: str
+    income_account_prefix: str
+    separate_platforms: bool
+    platform_segments: dict[str, str]
+    default_account_suffix: str
+    default_income_account_suffix: str
+    account_suffixes: dict[str, str]
+    income_account_suffixes: dict[str, str]
+    name_aliases: list[FundNameAlias]
     settlement_rules: list[FundSettlementRule]
 
-    def account_for_asset_class(self, asset_class: str) -> str:
-        return self.accounts.get(asset_class, self.default_account)
+    def account_for_asset_class(self, source: str, asset_class: str) -> str:
+        return self._account(source, asset_class, "account")
 
-    def income_account_for_asset_class(self, asset_class: str) -> str:
-        return self.income_accounts.get(asset_class, self.default_income_account)
+    def income_account_for_asset_class(self, source: str, asset_class: str) -> str:
+        return self._account(source, asset_class, "income_account")
+
+    def _account(self, source: str, asset_class: str, kind: str) -> str:
+        prefix = getattr(self, f"{kind}_prefix")
+        suffixes = getattr(self, f"{kind}_suffixes")
+        suffix = (
+            suffixes.get(asset_class)
+            if asset_class
+            else getattr(self, f"default_{kind}_suffix")
+        )
+        if asset_class and not suffix:
+            raise ValueError(
+                f"missing funds.{kind}_suffixes mapping for asset-class {asset_class!r}"
+            )
+        if not prefix or not suffix:
+            raise ValueError(f"missing funds.{kind}_prefix or default_{kind}_suffix")
+        parts = [prefix]
+        if self.separate_platforms:
+            segment = self.platform_segments.get(source)
+            if not segment:
+                raise ValueError(
+                    f"missing funds.platform_segments mapping for source {source!r}"
+                )
+            parts.append(segment)
+        parts.append(suffix)
+        account = ":".join(parts)
+        if not is_account_name(account):
+            raise ValueError(f"invalid investment account: {account!r}")
+        return account
 
     def settlement_days_for_text(self, text: str) -> int:
         for rule in self.settlement_rules:
@@ -190,11 +230,6 @@ class Config:
             ],
             manual_review_patterns=data.get("manual_review", {}).get("patterns", []),
             funds=FundConfig(
-                default_account=funds.get("default_account", "Assets:Invest:Alipay:Fund"),
-                default_income_account=funds.get(
-                    "default_income_account",
-                    "Income:Invest:Alipay:Fund",
-                ),
                 commission_account=funds.get(
                     "commission_account",
                     "Expenses:Invest:Commissions",
@@ -205,14 +240,29 @@ class Config:
                 ),
                 default_settlement_days=int(funds.get("default_settlement_days", 1)),
                 share_precision=int(funds.get("share_precision", 2)),
-                accounts={
+                account_prefix=funds.get("account_prefix", "Assets:Invest"),
+                income_account_prefix=funds.get("income_account_prefix", "Income:Invest"),
+                separate_platforms=funds.get("separate_platforms", True),
+                default_account_suffix=funds.get("default_account_suffix", "Fund"),
+                default_income_account_suffix=funds.get("default_income_account_suffix", "Fund"),
+                platform_segments={
                     str(key): str(value)
-                    for key, value in funds.get("accounts", {}).items()
+                    for key, value in funds.get(
+                        "platform_segments", {"alipay": "Alipay", "wechat": "WeChat"}
+                    ).items()
                 },
-                income_accounts={
+                account_suffixes={
                     str(key): str(value)
-                    for key, value in funds.get("income_accounts", {}).items()
+                    for key, value in funds.get("account_suffixes", {}).items()
                 },
+                income_account_suffixes={
+                    str(key): str(value)
+                    for key, value in funds.get("income_account_suffixes", {}).items()
+                },
+                name_aliases=[
+                    FundNameAlias(r["name"], r["commodity"], r.get("source", ""))
+                    for r in funds.get("name_aliases", [])
+                ],
                 settlement_rules=[
                     FundSettlementRule(str(r["pattern"]), int(r["settlement_days"]))
                     for r in funds.get("settlement_rules", [])

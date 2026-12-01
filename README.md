@@ -194,25 +194,47 @@ Commodity 文件用 `name` 元数据和支付宝基金名称精确匹配，`asse
   buy-commission-percent: "0.15"
 ```
 
-配置中的基金账户按 `asset-class` 映射；如果 commodity 没有 `settlement-days`，卖出确认价格日的 T+N 规则按 pattern 顺序匹配：
+投资账户由共用前缀、账单 `source` 对应的平台中部和 commodity 的 `asset-class` 对应的分类后缀拼接。同一基金在不同平台共用 commodity 和价格；默认分别记录平台持仓和收益，也可以关闭平台区分。如果 commodity 没有 `settlement-days`，卖出确认价格日的 T+N 规则按 pattern 顺序匹配：
 
 ```toml
 [funds]
-default_account = "Assets:Invest:Alipay:Fund"
-default_income_account = "Income:Invest:Alipay:Fund"
+account_prefix = "Assets:Invest"
+income_account_prefix = "Income:Invest"
+separate_platforms = true
+default_account_suffix = "Fund"
+default_income_account_suffix = "Fund"
 commission_account = "Expenses:Invest:Commissions"
 default_settlement_days = 1
 share_precision = 2
 
-[funds.accounts]
-fund = "Assets:Invest:Alipay:Fund"
-au9999 = "Assets:Invest:Alipay:AU9999"
+[funds.platform_segments]
+alipay = "Alipay"
+wechat = "WeChat"
+
+[funds.account_suffixes]
+fund = "Fund"
+au9999 = "AU9999"
+
+[funds.income_account_suffixes]
+fund = "Fund"
+au9999 = "Fund"
+
+[[funds.name_aliases]]
+source = "wechat"
+name = "示例基金微信名称"
+commodity = "SAMPLE_FUND_000001"
 
 [[funds.settlement_rules]]
 pattern = "QDII|纳斯达克"
 settlement_days = 2
 ```
 
+例如微信的 `asset-class: "au9999"` 持仓进入 `Assets:Invest:WeChat:AU9999`，卖出收益进入 `Income:Invest:WeChat:Fund`。设置 `separate_platforms = false` 后省略平台中部，分别进入 `Assets:Invest:AU9999` 和 `Income:Invest:Fund`，无需平台映射。前缀、平台中部及默认后缀的默认值如上例；后缀映射由用户配置。
+
+commodity 未填写 `asset-class` 时，使用 `default_account_suffix` 和 `default_income_account_suffix`；明确填写但缺少对应后缀映射时会报错。启用平台区分时，缺少本次交易 source 的平台映射也会报错。收益账户仅卖出时检查。旧的完整账户映射和逐平台前缀配置需要迁移为上述配置；修改平台区分设置后，应确保已有持仓位于相应账户。
+
+基金默认按 commodity 的 `name` 匹配。平台账单使用不同名称时，可在 `funds.name_aliases` 中设置精确别名，`commodity` 指向已有 symbol；`source` 可省略，表示所有来源。未知 symbol、冲突别名或名称匹配歧义会报错。名称处理和账户选择都在导出阶段进行，已有 `review.csv` 无需增加字段或重新生成；重新导出时使用当前配置的账户。
+
 `investment_units`、`investment_price`、`investment_price_date` 可以在 CSV 中人工覆盖自动计算。`commission_amount` 非空时会额外写入手续费账户；如果同时在 commodity 中配置了 `buy-commission-percent`，CSV 手填值优先，程序会向 stderr 输出 warning。基金买卖都会处理 `discount_amount` 和 `commission_amount`：普通数字优惠视为抵扣；`discount_amount = cb:0.10` 或 `cashback:0.10` 视为另行返现，不改变确认金额，会额外写入资金账户入账和优惠收入。`cb:` 语法只支持投资交易。
 
-启用投资导出后，`review.csv` 中 `action=invest` 的行必须能匹配到 Commodity 文件中的 `name` 元数据；未匹配时程序会报错。确实不需要导出的投资条目应在 review 中改成 `action=skip`。
+启用投资导出后，`review.csv` 中 `action=invest` 的行必须能通过 Commodity 文件中的 `name` 元数据或配置中的别名匹配到基金；未匹配时程序会报错。确实不需要导出的投资条目应在 review 中改成 `action=skip`。

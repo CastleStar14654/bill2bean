@@ -60,16 +60,28 @@ class FundTrade:
         cls,
         row: ReviewRow,
         commodities: list[InvestmentCommodity],
+        fund_config: FundConfig,
     ) -> "FundTrade | None":
         text = " ".join([row.payee, row.narration])
-        for commodity in sorted(commodities, key=lambda item: len(item.name), reverse=True):
-            if commodity.name not in text:
-                continue
-            if f"{commodity.name}-买入" in row.narration:
-                return cls(row, commodity, "buy")
-            if f"{commodity.name}-卖出" in row.narration:
-                return cls(row, commodity, "sell")
-        return None
+        matches: dict[str, FundTrade] = {}
+        for commodity in commodities:
+            names = [commodity.name] + [
+                alias.name
+                for alias in fund_config.name_aliases
+                if alias.commodity == commodity.symbol
+                and (not alias.source or alias.source == row.source)
+            ]
+            for name in names:
+                if not name or name not in text:
+                    continue
+                for side, marker in (("buy", "买入"), ("sell", "卖出")):
+                    if f"{name}-{marker}" in row.narration:
+                        matches[commodity.symbol] = cls(row, commodity, side)
+        if len(matches) > 1:
+            raise ValueError(
+                f"ambiguous investment commodity{row.context()}: {', '.join(matches)}"
+            )
+        return next(iter(matches.values()), None)
 
     @property
     def narration(self) -> str:
@@ -179,7 +191,7 @@ class InvestmentCommoditySource:
                     InvestmentCommodity(
                         symbol=current_symbol,
                         name=metadata.get("name", ""),
-                        asset_class=metadata.get("asset-class", "fund"),
+                        asset_class=metadata.get("asset-class", "").strip(),
                         price_source=metadata.get("price", ""),
                         settlement_days=metadata_int("settlement-days"),
                         buy_commission_percent=metadata_decimal(
@@ -334,10 +346,33 @@ class InvestmentExporter(
     def trades(self) -> list[FundTrade]:
         trades: list[FundTrade] = []
         unmatched_rows: list[ReviewRow] = []
+        symbols = {item.symbol for item in self.commodity_source.items}
+        aliases: dict[tuple[str, str], str] = {}
+        for alias in self.fund_config.name_aliases:
+            if alias.commodity not in symbols:
+                raise ValueError(f"unknown commodity {alias.commodity!r} in funds.name_aliases")
+            if not alias.name.strip():
+                raise ValueError("empty name in funds.name_aliases")
+            if any(
+                item.name == alias.name and item.symbol != alias.commodity
+                for item in self.commodity_source.items
+            ):
+                raise ValueError(
+                    f"fund alias {alias.name!r} conflicts with a commodity name"
+                )
+            key = (alias.source, alias.name)
+            if any(
+                name == alias.name
+                and (not source or not alias.source or source == alias.source)
+                and symbol != alias.commodity
+                for (source, name), symbol in aliases.items()
+            ):
+                raise ValueError(f"conflicting funds.name_aliases for {key!r}")
+            aliases[key] = alias.commodity
         for row in self.rows:
             if row.action != "invest":
                 continue
-            trade = FundTrade.from_row(row, self.commodity_source.items)
+            trade = FundTrade.from_row(row, self.commodity_source.items, self.fund_config)
             if trade is None:
                 unmatched_rows.append(row)
                 continue
@@ -451,12 +486,15 @@ class InvestmentExporter(
         accounts: set[str] = set()
         for trade in self.trades:
             row = trade.row
-            account = self.fund_config.account_for_asset_class(trade.commodity.asset_class)
+            account = self.fund_config.account_for_asset_class(
+                row.source, trade.commodity.asset_class
+            )
             accounts.add(account)
             accounts.add(row.source_account)
             if trade.side == "sell":
                 accounts.add(
                     self.fund_config.income_account_for_asset_class(
+                        row.source,
                         trade.commodity.asset_class
                     )
                 )
@@ -620,6 +658,7 @@ class FundTradePostings:
         postings.append(
             InvestmentPosting.balancing(
                 self.fund_config.income_account_for_asset_class(
+                    self.row.source,
                     self.trade.commodity.asset_class
                 )
             )
@@ -672,7 +711,9 @@ class FundTradePostings:
 
     @cached_property
     def account(self) -> str:
-        return self.fund_config.account_for_asset_class(self.trade.commodity.asset_class)
+        return self.fund_config.account_for_asset_class(
+            self.row.source, self.trade.commodity.asset_class
+        )
 
     @property
     def currency(self) -> str:
