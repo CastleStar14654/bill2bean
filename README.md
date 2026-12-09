@@ -143,6 +143,8 @@ income_account = "Income:Rebate:Visa"
 
 支付优惠通过 `discount_amount` 和 `discount_account` 处理。`review.csv` 中的 `amount` 是账单给出的实付金额；如果存在支付优惠，`discount_amount` 表示在实付金额之外额外冲减的消费金额。微信备注中的 `已优惠...` 会自动填入 `discount_amount`。支付宝 `收/付款方式` 含 `&` 时只能判断有优惠但没有金额，会标记为 `manual`，需要人工补金额。默认优惠收入账户是 `discount_income_account`；导出时如果 `discount_amount` 非空但 `discount_account` 为空，会使用这个默认值。
 
+`discount_amount` 在消费、报销、转账和投资中均要求非负，零或留空均允许；投资的 `cb:`／`cashback:` 金额也遵循此规则。消费时填写享受的优惠，退款（负消费）时填写本次撤回的优惠，均使用正数。退款会同时冲回对应的优惠收入；部分退款只填写本次实际撤回的优惠，未撤回则留空。独立的优惠追回应另行记账。
+
 手续费通过 `commission_amount` 和 `commission_account` 处理。普通交易的默认手续费账户来自 `defaults.commission_account`，投资交易的默认手续费账户来自 `funds.commission_account`。
 
 工行信用卡外币账单以“记账金额/币种”为 `amount` 和 `currency`，日期使用记账日。如果“交易金额/币种”和“记账金额/币种”不同，会额外填入 `original_amount` 和 `original_currency`；导出时消费分录使用 Beancount `@@`。退款会输出负的原始币种 posting，但 `@@` 后的总价保持正数。

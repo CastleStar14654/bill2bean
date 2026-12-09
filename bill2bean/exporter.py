@@ -470,11 +470,8 @@ class OutflowPostings(TransactionPostings):
             self.row.get("discount_amount", ""),
             self.row.get("uid", ""),
         )
-        gross_amount = (
-            self.amount + discount_amount
-            if self.amount >= 0
-            else self.amount - discount_amount
-        )
+        signed_discount = discount_amount if self.amount >= 0 else -discount_amount
+        gross_amount = self.amount + signed_discount
         self.reject_coupon_conflicts()
         self.reject_priced_split()
         target_amount = gross_amount - self.aa_amount - self.share_amount
@@ -532,7 +529,7 @@ class OutflowPostings(TransactionPostings):
                 Posting.plain(
                     self.row,
                     self.account_for_required_field("discount_account"),
-                    -discount_amount,
+                    -signed_discount,
                     self.currency,
                 )
             )

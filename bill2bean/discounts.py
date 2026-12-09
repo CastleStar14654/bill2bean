@@ -27,6 +27,8 @@ class DiscountAmount:
             amount = Decimal(text.replace(",", ""))
         except InvalidOperation as exc:
             raise ValueError(f"invalid discount_amount: {value!r}") from exc
+        if amount < 0:
+            raise ValueError(f"discount_amount must be non-negative: {value!r}")
         return cls(amount, is_cashback)
 
     @property
