@@ -6,7 +6,7 @@ import re
 import tomllib
 
 from .accounts import is_account_name
-from .model import BillTransaction
+from .model import BillTransaction, ReviewLevel
 
 
 @dataclass
@@ -123,6 +123,7 @@ class FundConfig:
 
 @dataclass
 class Config:
+    duplicate_review_level: ReviewLevel
     default_expense_account: str
     default_income_account: str
     suspense_account: str
@@ -156,7 +157,11 @@ class Config:
         defaults = data.get("defaults", {})
         icbc = data.get("icbc", {})
         funds = data.get("funds", {})
+        duplicate_review_level = data.get("review", {}).get("duplicate_review_level", "ok")
+        if duplicate_review_level not in ("ok", "check"):
+            raise ValueError("review.duplicate_review_level must be 'ok' or 'check'")
         return cls(
+            duplicate_review_level=ReviewLevel(duplicate_review_level),
             default_expense_account=defaults.get("expense_account", "Expenses:Other"),
             default_income_account=defaults.get("income_account", "Income:Other"),
             suspense_account=defaults.get("suspense_account", "Assets:Unknown"),

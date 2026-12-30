@@ -424,7 +424,7 @@ class CrossSourceMatcher:
                     )
                     tx.action = "skip"
                     tx.income_account = ""
-                    tx.review_level = ReviewLevel.CHECK
+                    tx.review_level = self.config.duplicate_review_level
                     tx.review_reason = ReviewReasons.parse(
                         "duplicate_credit_card_repayment:" + candidate.uid
                     )
@@ -508,7 +508,7 @@ class CrossSourceMatcher:
         candidate: BillTransaction,
     ) -> None:
         credit_tx.action = "skip"
-        credit_tx.review_level = ReviewLevel.CHECK
+        credit_tx.review_level = self.config.duplicate_review_level
         if candidate.is_family_card():
             self._enrich_family_card(candidate, credit_tx)
             candidate.expense_account = self.config.expense_account_for(candidate)

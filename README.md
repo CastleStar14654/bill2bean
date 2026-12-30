@@ -90,7 +90,16 @@ python3 -m bill2bean.cli export review.csv -o imported.bean \
 
 `tags` 会导出为 Beancount tag，`links` 会导出为 Beancount link；多个值可用空格、逗号或分号分隔。
 
-输出行按审核优先级排序：`post,manual` 在最前；duplicate 子行紧跟父行；普通审核区随后；`skip,ok` 放在最后。
+成功去重的信用卡消费、退款、亲属卡及还款记录默认标记为 `skip,ok`。可通过配置改为 `skip,check`，方便核对匹配结果：
+
+```toml
+[review]
+duplicate_review_level = "ok" # 仅允许 "ok" 或 "check"
+```
+
+匹配存在歧义时仍至少标为 `check`，不会自动跳过。读入先前的 review CSV 时仍遵循原有合并规则，旧行的审核状态可能覆盖新配置生成的状态；切换此选项不会强制重置已保存的审核结果。
+
+输出行按审核优先级排序：`post,manual` 在最前；`skip,check` 的 duplicate 子行紧跟父行；普通审核区随后；`skip,ok` 放在最后。
 
 ## Accounts And Rules
 
